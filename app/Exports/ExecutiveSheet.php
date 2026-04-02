@@ -5,10 +5,11 @@ namespace App\Exports;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Concerns\WithStyles;
-use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
+use PhpOffice\PhpSpreadsheet\Style\Conditional;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
 
-class ExecutiveSheet implements FromArray, WithTitle, WithStyles, ShouldAutoSize
+class ExecutiveSheet implements FromArray, WithTitle, WithStyles
 {
     protected $data;
 
@@ -34,24 +35,24 @@ class ExecutiveSheet implements FromArray, WithTitle, WithStyles, ShouldAutoSize
         $hasWarning = false;
 
         foreach ($this->data as $item) {
-            $row = json_decode($item->data, true);
 
-            if ($item->status == 'ERROR') $hasError = true;
-            if ($item->status == 'WARNING') $hasWarning = true;
+            $row = json_decode($item->data, true);
+            $status = strtoupper(trim($item->status));
+
+            if ($status === 'ERROR') $hasError = true;
+            if ($status === 'WARNING') $hasWarning = true;
 
             $result[] = [
-                $row['check'],
-                $item->status,
+                $row['check'] ?? '-',
+                $status,
                 $row['description'] ?? '-'
             ];
         }
 
-        // Risk Level
         $risk = 'LOW';
         if ($hasError) $risk = 'HIGH';
         elseif ($hasWarning) $risk = 'MEDIUM';
 
-        // Kesimpulan
         $result[] = [];
         $result[] = ['OVERALL STATUS', $hasError ? 'ERROR' : 'VALID'];
         $result[] = ['RISK LEVEL', $risk];
@@ -68,50 +69,34 @@ class ExecutiveSheet implements FromArray, WithTitle, WithStyles, ShouldAutoSize
 
     public function styles(Worksheet $sheet)
     {
-        // Title
-        $sheet->getStyle('A1')->applyFromArray([
-            'font' => ['bold' => true, 'size' => 14]
-        ]);
+        // Header style
+        $sheet->getStyle('A3:C3')->getFont()->setBold(true);
 
-        // Header table
-        $sheet->getStyle('A3:C3')->applyFromArray([
-            'font' => ['bold' => true],
-            'fill' => [
-                'fillType' => 'solid',
-                'startColor' => ['rgb' => 'D9E1F2']
-            ]
-        ]);
+        // 🔥 CONDITIONAL FORMATTING (INI YANG BENAR)
+        $range = "B4:B" . (3 + count($this->data));
 
-        // Calculate dynamic row count (header row + data rows)
-        $lastDataRow = 3 + count($this->data);
+        $valid = new Conditional();
+        $valid->setConditionType(Conditional::CONDITION_CONTAINSTEXT);
+        $valid->setOperatorType(Conditional::OPERATOR_CONTAINSTEXT);
+        $valid->setText("VALID");
+        $valid->getStyle()->getFill()->setFillType(Fill::FILL_SOLID)
+            ->getStartColor()->setRGB('C6EFCE');
 
-        // Border for data table
-        $sheet->getStyle("A3:C{$lastDataRow}")->applyFromArray([
-            'borders' => [
-                'allBorders' => [
-                    'borderStyle' => 'thin',
-                ],
-            ],
-        ]);
+        $warning = new Conditional();
+        $warning->setConditionType(Conditional::CONDITION_CONTAINSTEXT);
+        $warning->setOperatorType(Conditional::OPERATOR_CONTAINSTEXT);
+        $warning->setText("WARNING");
+        $warning->getStyle()->getFill()->setFillType(Fill::FILL_SOLID)
+            ->getStartColor()->setRGB('FFEB9C');
 
-        // Conditional formatting for status column
-        foreach ($this->data as $index => $item) {
-            $rowNum = 4 + $index; // Starting from row 4 (after header)
-            
-            $color = 'C6EFCE'; // Green for VALID
-            if ($item->status === 'ERROR') {
-                $color = 'FFC7CE'; // Red
-            } elseif ($item->status === 'WARNING') {
-                $color = 'FFEB9C'; // Yellow
-            }
+        $error = new Conditional();
+        $error->setConditionType(Conditional::CONDITION_CONTAINSTEXT);
+        $error->setOperatorType(Conditional::OPERATOR_CONTAINSTEXT);
+        $error->setText("ERROR");
+        $error->getStyle()->getFill()->setFillType(Fill::FILL_SOLID)
+            ->getStartColor()->setRGB('FFC7CE');
 
-            $sheet->getStyle("B{$rowNum}")->applyFromArray([
-                'fill' => [
-                    'fillType' => 'solid',
-                    'startColor' => ['rgb' => $color]
-                ]
-            ]);
-        }
+        $sheet->getStyle($range)->setConditionalStyles([$valid, $warning, $error]);
 
         return [];
     }

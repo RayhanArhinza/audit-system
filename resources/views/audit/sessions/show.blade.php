@@ -42,7 +42,7 @@
                     ['name'=>'Laporan Keuangan','type'=>'laporan-keuangan','color'=>'blue','icon'=>'📊'],
                     ['name'=>'Kas & Bank','type'=>'kas-bank','color'=>'green','icon'=>'💰'],
                     ['name'=>'Transaksi','type'=>'transaksi','color'=>'purple','icon'=>'🧾'],
-                    ['name'=>'Persediaan','type'=>'inventory','color'=>'yellow','icon'=>'📦'],
+                    ['name'=>'Persediaan','type'=>'persediaan','color'=>'yellow','icon'=>'📦'],
                     ['name'=>'Aset','type'=>'aset','color'=>'red','icon'=>'🏢'],
                     ['name'=>'Pajak','type'=>'pajak','color'=>'indigo','icon'=>'📝'],
                     ['name'=>'Fraud','type'=>'fraud','color'=>'orange','icon'=>'🔍'],

@@ -15,7 +15,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('audit_session_id')->constrained('audit_sessions')->onDelete('cascade');
             $table->json('data');
-            $table->enum('status', ['pending', 'analyzed', 'reviewed', 'approved'])->default('pending');
+            $table->string('status');
             $table->timestamps();
             
             $table->index('audit_session_id');

@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use App\Services\AuditExcelService;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Exports\AuditExport;
+use Illuminate\Support\Facades\Log;
 
 class AuditController extends Controller
 {
@@ -55,9 +56,9 @@ class AuditController extends Controller
 
         $model = $this->getModelByType($type);
 
-$data = $model::where('audit_session_id', $session->id)->get();
+        $data = $model::where('audit_session_id', $session->id)->get();
 
-return view('audit.upload', compact('session', 'type', 'auditTypes', 'data'));
+        return view('audit.upload', compact('session', 'type', 'auditTypes', 'data'));
     }
 
     /**
@@ -65,34 +66,61 @@ return view('audit.upload', compact('session', 'type', 'auditTypes', 'data'));
      * PROCESS
      * =========================
      */
-    public function process(Request $request, AuditSession $session, $type)
-    {
-        $this->authorizeSession($session);
+// Di AuditController.php - method process()
+/**
+ * =========================
+ * PROCESS
+ * =========================
+ */
+public function process(Request $request, AuditSession $session, $type)
+{
+    $this->authorizeSession($session);
 
-        $auditTypes = $this->getAuditTypes();
-        if (!isset($auditTypes[$type])) abort(404);
+    $auditTypes = $this->getAuditTypes();
+    if (!isset($auditTypes[$type])) abort(404);
 
-        // VALIDASI FILE
-        $rules = [];
-        foreach ($auditTypes[$type]['files'] as $file) {
-            $rules[$file] = 'required|file|mimes:xlsx,xls';
+    // VALIDASI FILE
+    $rules = [];
+    foreach ($auditTypes[$type]['files'] as $file) {
+        $rules[$file] = 'nullable|file|mimes:xlsx,xls';
+    }
+
+    $request->validate($rules);
+
+    // SIMPAN FILE
+    $paths = [];
+    foreach ($auditTypes[$type]['files'] as $file) {
+        if ($request->hasFile($file)) {
+            $uploadedFile = $request->file($file);
+            $path = $uploadedFile->store('audits');
+            $paths[$file] = $path;
+            
+            Log::info("File uploaded: {$file}", [
+                'original_name' => $uploadedFile->getClientOriginalName(),
+                'path' => $path
+            ]);
         }
+    }
 
-        $request->validate($rules);
+    // DEBUG: Cek isi paths
+    Log::info('Audit Paths:', $paths);
 
-        // SIMPAN FILE
-        $paths = [];
-        foreach ($auditTypes[$type]['files'] as $file) {
-            $paths[$file] = $request->file($file)->store('audits');
-        }
+    // CEK: Apakah ada file yang diupload?
+    if (empty($paths)) {
+        return back()->with('error', 'Minimal upload 1 file!');
+    }
 
+    // WAJIB: SIMPAN KE SESSION
+    $request->session()->put('audit_paths', $paths);
+
+    try {
         $service = new AuditExcelService();
 
         // PROCESS & AUDIT
         $parsed = $service->processByType($type, $paths);
         $results = $service->auditByType($type, $parsed);
 
-        // 🔥 AMBIL MODEL SESUAI TYPE
+        // AMBIL MODEL SESUAI TYPE
         $model = $this->getModelByType($type);
 
         // HAPUS DATA LAMA
@@ -104,14 +132,33 @@ return view('audit.upload', compact('session', 'type', 'auditTypes', 'data'));
                 'audit_session_id' => $session->id,
                 'data' => json_encode(array_merge([
                     'check' => $row['check'],
-                    'description' => $row['description']
+                    'description' => $row['description'],
+                    'source' => $row['source'] ?? []
                 ], $row['data'])),
                 'status' => $row['status']
             ]);
         }
 
-        return redirect()->route('audit.result', [$session, $type]);
+        Log::info('Audit completed successfully', [
+            'session_id' => $session->id,
+            'type' => $type,
+            'total_results' => count($results)
+        ]);
+
+        return redirect()->route('audit.result', [$session, $type])
+            ->with('success', 'Audit berhasil diproses!');
+
+    } catch (\Exception $e) {
+        Log::error('Audit process failed', [
+            'session_id' => $session->id,
+            'type' => $type,
+            'error' => $e->getMessage(),
+            'trace' => $e->getTraceAsString()
+        ]);
+
+        return back()->with('error', 'Gagal memproses audit: ' . $e->getMessage());
     }
+}
 
     /**
      * =========================
@@ -148,8 +195,10 @@ return view('audit.upload', compact('session', 'type', 'auditTypes', 'data'));
      * DOWNLOAD
      * =========================
      */
-    public function download(AuditSession $session, $type)
+    public function download($session, $type)
     {
+        $session = AuditSession::findOrFail($session);
+
         $this->authorizeSession($session);
 
         $model = $this->getModelByType($type);
@@ -160,7 +209,17 @@ return view('audit.upload', compact('session', 'type', 'auditTypes', 'data'));
             return back()->with('error', 'Belum ada data audit');
         }
 
-        return Excel::download(new AuditExport($data), 'audit_'.$type.'.xlsx');
+        // ambil path dari session / DB
+        $paths = session()->get('audit_paths');
+
+        if (!$paths) {
+            return back()->with('error', 'File tidak ditemukan, upload ulang');
+        }
+
+        return Excel::download(
+            new AuditExport($data, $paths, $type),
+            'audit_'.$type.'.xlsx'
+        );
     }
 
     /**
@@ -187,27 +246,53 @@ return view('audit.upload', compact('session', 'type', 'auditTypes', 'data'));
             ],
             'transaksi' => [
                 'name' => 'Audit Transaksi',
-                'files' => ['transaksi'],
+                'files' => [
+                    'transaksi',       // Data Transaksi
+                    'jurnal_umum',     // Jurnal Umum
+                    'invoice',         // Invoice
+                    'purchase_order',  // Purchase Order
+                    'delivery_order',  // Delivery Order
+                ],
             ],
             'persediaan' => [
                 'name' => 'Audit Persediaan',
-                'files' => ['persediaan', 'mutasi_barang'],
+                'files' => [
+                    'persediaan',      // Data Stok Sistem
+                    'stock_opname',    // Stok Fisik
+                    'mutasi_barang',   // Pergerakan barang
+                    'kartu_stok',      // Kartu Stok
+                ],
             ],
             'aset' => [
                 'name' => 'Audit Aset',
-                'files' => ['aset_tetap', 'penyusutan'],
+                'files' => [
+                    'aset_tetap',      // Daftar Aset
+                    'penyusutan',      // Penyusutan Aset
+                    'pembelian_aset',  // Pembelian Aset (Optional)
+                    'mutasi_aset',     // Mutasi Aset (Optional)
+                ],
             ],
             'pajak' => [
                 'name' => 'Audit Pajak',
-                'files' => ['pph', 'ppn'],
+                'files' => [
+                    'pph',             // Rekap Pajak
+                    'ppn',             // Faktur Pajak
+                    'pembayaran_pajak', // Pembayaran Pajak (Optional)
+                ],
             ],
             'fraud' => [
                 'name' => 'Audit Fraud Detection',
-                'files' => ['transaksi', 'jurnal'],
+                'files' => [
+                    'transaksi',       // Semua File Input (gabungan semua data audit)
+                    'jurnal',          // Data tambahan untuk deteksi fraud
+                ],
             ],
             'internal-control' => [
                 'name' => 'Audit Internal Control',
-                'files' => ['sop', 'approval_matrix'],
+                'files' => [
+                    'sop',             // SOP
+                    'approval_matrix', // Approval Matrix
+                ],
             ],
         ];
     }

@@ -4,13 +4,12 @@ namespace App\Exports;
 
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\WithTitle;
-use Maatwebsite\Excel\Concerns\WithStyles;
-use Maatwebsite\Excel\Concerns\ShouldAutoSize;
-use Maatwebsite\Excel\Concerns\WithColumnFormatting;
-use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
-use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
+use PhpOffice\PhpSpreadsheet\Cell\Cell;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
+use PhpOffice\PhpSpreadsheet\Cell\DefaultValueBinder;
 
-class DetailSheet implements FromArray, WithTitle, WithStyles, ShouldAutoSize, WithColumnFormatting
+class DetailSheet extends DefaultValueBinder implements FromArray, WithTitle, WithCustomValueBinder
 {
     protected $data;
 
@@ -21,7 +20,22 @@ class DetailSheet implements FromArray, WithTitle, WithStyles, ShouldAutoSize, W
 
     public function title(): string
     {
-        return 'Detail Audit';
+        return 'DETAIL_AUDIT';
+    }
+
+    /**
+     * 🔥 CUSTOM VALUE BINDER - HANDLE FORMULA
+     */
+    public function bindValue(Cell $cell, $value)
+    {
+        // Jika value dimulai dengan '=', anggap sebagai formula
+        if (is_string($value) && isset($value[0]) && $value[0] === '=') {
+            $cell->setValueExplicit($value, DataType::TYPE_FORMULA);
+            return true;
+        }
+
+        // Default binding untuk value lainnya
+        return parent::bindValue($cell, $value);
     }
 
     public function array(): array
@@ -31,67 +45,33 @@ class DetailSheet implements FromArray, WithTitle, WithStyles, ShouldAutoSize, W
         ];
 
         foreach ($this->data as $item) {
+
             $row = json_decode($item->data, true);
 
             foreach ($row as $key => $val) {
-                if (!in_array($key, ['check', 'description'])) {
-                    $result[] = [
-                        $row['check'],
-                        $key,
-                        $val,
-                        $item->status
-                    ];
+
+                // Skip kolom metadata
+                if (in_array($key, ['check', 'description', 'source'])) continue;
+
+                // 🔥 AMBIL FORMULA DARI SOURCE
+                $formula = $row['source'][$key] ?? null;
+
+                // 🔥 JIKA ADA FORMULA, GUNAKAN FORMULA. JIKA TIDAK, GUNAKAN VALUE
+                if ($formula && (str_contains($formula, '!') || str_starts_with($formula, 'SUM') || str_starts_with($formula, 'ABS') || str_starts_with($formula, 'COUNTA'))) {
+                    $value = "=" . $formula;
+                } else {
+                    $value = $val;
                 }
+
+                $result[] = [
+                    $row['check'] ?? '-',
+                    $key,
+                    $value,  // 🔥 INI AKAN JADI FORMULA ATAU VALUE
+                    strtoupper(trim($item->status))
+                ];
             }
         }
 
         return $result;
-    }
-
-    public function styles(Worksheet $sheet)
-    {
-        // Header
-        $sheet->getStyle('A1:D1')->applyFromArray([
-            'font' => [
-                'bold' => true,
-                'color' => ['rgb' => 'FFFFFF']
-            ],
-            'fill' => [
-                'fillType' => 'solid',
-                'startColor' => ['rgb' => '4F81BD']
-            ]
-        ]);
-
-        // Calculate total rows dynamically
-        $totalRows = 1; // Header row
-        foreach ($this->data as $item) {
-            $row = json_decode($item->data, true);
-            foreach ($row as $key => $val) {
-                if (!in_array($key, ['check', 'description'])) {
-                    $totalRows++;
-                }
-            }
-        }
-
-        // Border - dynamic range
-        $sheet->getStyle("A1:D{$totalRows}")->applyFromArray([
-            'borders' => [
-                'allBorders' => [
-                    'borderStyle' => 'thin',
-                ],
-            ],
-        ]);
-
-        // Freeze header
-        $sheet->freezePane('A2');
-
-        return [];
-    }
-
-    public function columnFormats(): array
-    {
-        return [
-            'C' => NumberFormat::FORMAT_NUMBER_COMMA_SEPARATED1,
-        ];
     }
 }

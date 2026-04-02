@@ -4,11 +4,12 @@
     </x-slot>
 
     <div class="p-6 max-w-4xl mx-auto">
-<div class="mb-3">
-    <span class="text-sm text-gray-600">
-        Data ini berasal dari upload sebelumnya. Upload ulang akan menimpa data lama.
-    </span>
-</div>
+        <div class="mb-3">
+            <span class="text-sm text-gray-600">
+                Data ini berasal dari upload sebelumnya. Upload ulang akan menimpa data lama.
+            </span>
+        </div>
+        
         <div class="bg-white p-6 rounded shadow">
             <h3 class="text-lg font-bold mb-4">{{ $auditTypes[$type]['name'] }}</h3>
 
@@ -74,72 +75,81 @@
                 </div>
             </form>
         </div>
+        
         @if(isset($data) && $data->count() > 0)
-<div class="bg-white p-6 rounded shadow mt-6">
-    <h3 class="text-lg font-bold mb-4">📊 Hasil Audit Sebelumnya</h3>
+        <div class="bg-white p-6 rounded shadow mt-6">
+            <h3 class="text-lg font-bold mb-4">📊 Hasil Audit Sebelumnya</h3>
 
-    <table class="w-full border">
-        <thead class="bg-gray-200">
-            <tr>
-                <th class="border p-2">Check</th>
-                <th class="border p-2">Description</th>
-                <th class="border p-2">Data</th>
-                <th class="border p-2">Status</th>
-            </tr>
-        </thead>
+            <table class="w-full border">
+                <thead class="bg-gray-200">
+                    <tr>
+                        <th class="border p-2">Check</th>
+                        <th class="border p-2">Description</th>
+                        <th class="border p-2">Data</th>
+                        <th class="border p-2">Status</th>
+                    </tr>
+                </thead>
 
-        <tbody>
-            @foreach($data as $item)
-                @php $row = json_decode($item->data, true); @endphp
+                <tbody>
+                    @foreach($data as $item)
+                        @php 
+                            $row = json_decode($item->data, true); 
+                        @endphp
 
-                <tr>
-                    <td class="border p-2 font-semibold">
-                        {{ $row['check'] ?? '-' }}
-                    </td>
+                        <tr>
+                            <td class="border p-2 font-semibold">
+                                {{ $row['check'] ?? '-' }}
+                            </td>
 
-                    <td class="border p-2">
-                        {{ $row['description'] ?? '-' }}
-                    </td>
+                            <td class="border p-2">
+                                {{ $row['description'] ?? '-' }}
+                            </td>
 
-                    <td class="border p-2 text-sm">
-                        @foreach($row as $key => $val)
-                            @if(!in_array($key, ['check','description']))
-                                <div>
-                                    <b>{{ $key }}:</b> 
-                                    {{ is_numeric($val) ? number_format($val,2) : $val }}
-                                </div>
-                            @endif
-                        @endforeach
-                    </td>
+                            <td class="border p-2 text-sm">
+                                @foreach($row as $key => $val)
+                                    @if(!in_array($key, ['check', 'description', 'source']))
+                                        <div>
+                                            <b>{{ $key }}:</b> 
+                                            @if(is_array($val))
+                                                {{ json_encode($val) }}
+                                            @elseif(is_numeric($val))
+                                                {{ number_format($val, 2) }}
+                                            @else
+                                                {{ $val }}
+                                            @endif
+                                        </div>
+                                    @endif
+                                @endforeach
+                            </td>
 
-                    @php
-                        $status = strtoupper($item->status ?? '');
+                            @php
+                                $status = strtoupper($item->status ?? '');
 
-                        $color = match($status) {
-                            'VALID' => 'text-green-600',
-                            'WARNING' => 'text-yellow-600',
-                            'ERROR' => 'text-red-600',
-                            default => 'text-gray-500'
-                        };
+                                $color = match($status) {
+                                    'VALID' => 'text-green-600',
+                                    'WARNING' => 'text-yellow-600',
+                                    'ERROR' => 'text-red-600',
+                                    default => 'text-gray-500'
+                                };
 
-                        $bg = match($status) {
-                            'VALID' => 'bg-green-100',
-                            'WARNING' => 'bg-yellow-100',
-                            'ERROR' => 'bg-red-100',
-                            default => 'bg-gray-100'
-                        };
-                    @endphp
+                                $bg = match($status) {
+                                    'VALID' => 'bg-green-100',
+                                    'WARNING' => 'bg-yellow-100',
+                                    'ERROR' => 'bg-red-100',
+                                    default => 'bg-gray-100'
+                                };
+                            @endphp
 
-                    <td class="border p-2 text-center">
-                        <span class="px-3 py-1 rounded-full text-xs font-bold {{ $color }} {{ $bg }}">
-                            {{ $status ?: '-' }}
-                        </span>
-                    </td>
-                </tr>
-            @endforeach
-        </tbody>
-    </table>
-</div>
-@endif
+                            <td class="border p-2 text-center">
+                                <span class="px-3 py-1 rounded-full text-xs font-bold {{ $color }} {{ $bg }}">
+                                    {{ $status ?: '-' }}
+                                </span>
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+        @endif
     </div>
 </x-app-layout>

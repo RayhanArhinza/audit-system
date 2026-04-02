@@ -7,8 +7,8 @@
 
         <!-- DOWNLOAD -->
         <div class="flex justify-end mb-4">
-            <a href="{{ route('audit.download', [$session, $type]) }}"
-               class="bg-green-600 text-white px-4 py-2 rounded">
+            <a href="{{ route('audit.download', ['session' => $session->id, 'type' => $type]) }}"
+               class="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700">
                 Download Excel
             </a>
         </div>
@@ -29,7 +29,7 @@
                     @php $row = json_decode($item->data, true); @endphp
 
                     <tr>
-                        <td>{{ $row['check'] }}</td>
+                        <td>{{ $row['check'] ?? '-' }}</td>
 
                         <td>
                             {{ $row['aset'] 
@@ -66,14 +66,24 @@
                     @php $row = json_decode($item->data, true); @endphp
 
                     @foreach($row as $key => $val)
-                        @if(!in_array($key, ['check','description']))
+
+                        {{-- ❌ SKIP FIELD YANG ARRAY --}}
+                        @if(!in_array($key, ['check','description','source']) && !is_array($val))
+
                         <tr>
-                            <td>{{ $row['check'] }}</td>
+                            <td>{{ $row['check'] ?? '-' }}</td>
                             <td>{{ $key }}</td>
-                            <td>{{ $val }}</td>
+
+                            {{-- ✅ SAFE OUTPUT --}}
+                            <td>
+                                {{ is_numeric($val) ? number_format($val) : $val }}
+                            </td>
+
                             <td>{{ $item->status }}</td>
                         </tr>
+
                         @endif
+
                     @endforeach
                 @endforeach
             </tbody>
